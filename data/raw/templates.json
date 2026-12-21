@@ -1,0 +1,74 @@
+{
+  "comparison_max_v1": {
+    "task": "comparison",
+    "operation": "max",
+    "version": 1,
+    "templates": {
+      "en": "Which is larger, {a} or {b}?",
+      "id": "Mana yang lebih besar, {a} atau {b}?"
+    }
+  },
+  "comparison_max_v2": {
+    "task": "comparison",
+    "operation": "max",
+    "version": 2,
+    "templates": {
+      "en": "Which number is greater: {a} or {b}?",
+      "id": "Bilangan mana yang lebih besar: {a} atau {b}?"
+    }
+  },
+  "comparison_max_v3": {
+    "task": "comparison",
+    "operation": "max",
+    "version": 3,
+    "templates": {
+      "en": "Between {a} and {b}, which is larger?",
+      "id": "Di antara {a} dan {b}, mana yang lebih besar?"
+    }
+  },
+  "comparison_max_v4": {
+    "task": "comparison",
+    "operation": "max",
+    "version": 4,
+    "templates": {
+      "en": "Find the maximum of {a} and {b}.",
+      "id": "Tentukan nilai maksimum dari {a} dan {b}."
+    }
+  },
+  "comparison_min_v1": {
+    "task": "comparison",
+    "operation": "min",
+    "version": 1,
+    "templates": {
+      "en": "Which is smaller, {a} or {b}?",
+      "id": "Mana yang lebih kecil, {a} atau {b}?"
+    }
+  },
+  "comparison_min_v2": {
+    "task": "comparison",
+    "operation": "min",
+    "version": 2,
+    "templates": {
+      "en": "Which number is smaller: {a} or {b}?",
+      "id": "Bilangan mana yang lebih kecil: {a} atau {b}?"
+    }
+  },
+  "comparison_min_v3": {
+    "task": "comparison",
+    "operation": "min",
+    "version": 3,
+    "templates": {
+      "en": "Between {a} and {b}, which is smaller?",
+      "id": "Di antara {a} dan {b}, mana yang lebih kecil?"
+    }
+  },
+  "comparison_min_v4": {
+    "task": "comparison",
+    "operation": "min",
+    "version": 4,
+    "templates": {
+      "en": "Find the minimum of {a} and {b}.",
+      "id": "Tentukan nilai minimum dari {a} dan {b}."
+    }
+  }
+}
