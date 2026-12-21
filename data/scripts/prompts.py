@@ -3,7 +3,7 @@ import argparse
 
 parser = argparse.ArgumentParser()
 
-parser.add_argument("-o", "--output_file", type=str, required=True, help="Output file name to ../raw/prompts_[NAME].json")
+parser.add_argument("-o", "--output_file", type=str, required=True, help="Output file name to ../prompts/[NAME].json")
 parser.add_argument("-v", "--version", type=int, required=True, default=1, help="Prompt template version to use (canonical = 1)")
 
 args = parser.parse_args()
@@ -58,7 +58,7 @@ with open('../raw/pairs.jsonl', 'r') as f:
         prompt_counter += 1
 
 # Save to JSONL
-output_file = f"../raw/prompts_{args.output_file}.jsonl"
+output_file = f"../prompts/{args.output_file}.jsonl"
 with open(output_file, 'w') as f:
     for p in prompts:
         f.write(json.dumps(p) + '\n')
