@@ -4,8 +4,8 @@
     "operation": "max",
     "version": 1,
     "templates": {
-      "en": "Which is larger, {a} or {b}?",
-      "id": "Mana yang lebih besar, {a} atau {b}?"
+      "en": "Answer with only the number. Which is larger, {a} or {b}?",
+      "id": "Jawab hanya dengan angka. Mana yang lebih besar, {a} atau {b}?"
     }
   },
   "comparison_max_v2": {
@@ -40,8 +40,8 @@
     "operation": "min",
     "version": 1,
     "templates": {
-      "en": "Which is smaller, {a} or {b}?",
-      "id": "Mana yang lebih kecil, {a} atau {b}?"
+      "en": "Answer with only the number. Which is smaller, {a} or {b}?",
+      "id": "Jawab hanya dengan angka. Mana yang lebih kecil, {a} atau {b}?"
     }
   },
   "comparison_min_v2": {

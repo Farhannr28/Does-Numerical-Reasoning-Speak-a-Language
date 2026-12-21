@@ -3,7 +3,7 @@ import random
 import pandas as pd
 from collections import defaultdict
 
-MAX_TYPE_COUNT = 40
+MAX_TYPE_COUNT = 60
 
 problems = []
 with open('../raw/problems.jsonl', 'r') as f:
@@ -92,7 +92,6 @@ def generate_pairs_for_split(split_name, split_problems):
                 pair_record = {
                     "pair_id": f"pair_cmp_{split_name[:3]}_{pair_counter:03d}",
                     "split": split_name,
-                    "task": "comparison",
                     "pair_type": pair_type,
                     "source_problem_id": p1['problem_id'],
                     "target_problem_id": p2['problem_id'],

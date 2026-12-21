@@ -32,7 +32,6 @@ for op in ['max', 'min']:
             
             record = {
                 "problem_id": f"cmp_{op}_{a:02d}_{b:02d}",
-                "task": "comparison",
                 "operation": op,
                 "operands": [a, b],
                 "answer": ans,
