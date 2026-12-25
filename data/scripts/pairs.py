@@ -1,146 +1,96 @@
+"""Build deterministic within-split counterfactuals from the frozen problems."""
+import argparse
+import hashlib
 import json
 import random
-import pandas as pd
 from collections import defaultdict
+from itertools import permutations
+from pathlib import Path
 
-MAX_TYPE_COUNT = 60
+from problems import RAW, write_file
 
-problems = []
-with open('../raw/problems.jsonl', 'r') as f:
-    for line in f:
-        problems.append(json.loads(line))
 
-random.shuffle(problems)
+def problem_code(problem):
+    a, b = problem["operands"]
+    operation = {"max": "H", "min": "L"}[problem["operation"]]
+    return f"{operation}{a}{b}"
 
-"""
-Splitting the problems into:
-    10% pilot 
-    45% discovery
-    45% heldout
-"""
-n = len(problems)
-pilot_end = int(n * 0.10)
-disc_end = pilot_end + int(n * 0.45)
 
-split_assignments = {}
-for i, p in enumerate(problems):
-    if i < pilot_end:
-        split = 'pilot'
-    elif i < disc_end:
-        split = 'discovery'
-    else:
-        split = 'heldout'
-    split_assignments[p['problem_id']] = split
+def classify(s, t):
+    a, b = s["operands"], t["operands"]
+    same_op = s["operation"] == t["operation"]
+    same_answer = s["answer"] == t["answer"]
+    if same_op and a == b[::-1]:
+        return "operand_order_control"
+    if same_answer:
+        return "same_answer_control"
+    if same_op:
+        if sum(x != y for x, y in zip(a, b)) == 1:
+            return "operand_change"
+        return "same_operation_control"
+    if a == b:
+        return "operator_change"
+    if set(a).isdisjoint(b):
+        return "operation_transfer"
+    return None
 
-# Avoiding Leakage
-problems_by_split = defaultdict(list)
-for p in problems:
-    problems_by_split[split_assignments[p['problem_id']]].append(p)
 
-# Pair generation
-def generate_pairs_for_split(split_name, split_problems):
-    pairs = []
-    pair_counter = 1
-    
-    # Pre-index problems for faster lookups\
-    for i, p1 in enumerate(split_problems):
-        for j, p2 in enumerate(split_problems):
-            if i == j: continue
-            
-            op1, op2 = p1['operation'], p2['operation']
-            ops1, ops2 = p1['operands'], p2['operands']
-            ans1, ans2 = p1['answer'], p2['answer']
-            
-            same_op = (op1 == op2)
-            same_op1 = (ops1[0] == ops2[0])
-            same_op2 = (ops1[1] == ops2[1])
-            same_ans = (ans1 == ans2)
-            
-            pair_type = None
-            changed_fields = []
-            
-            # Determine Pair Type
-            if same_op and (same_op1 ^ same_op2):
-                pair_type = "operand_change"
-                changed_fields.append("operand_2" if same_op1 else "operand_1")
-            
-            elif not same_op and same_op1 and same_op2:
-                pair_type = "operator_change"
-                changed_fields.append("operation")
-                
-            elif not same_op and not same_op1 and not same_op2 and not same_ans:
-                pair_type = "operator_transfer"
-                changed_fields.extend(["operation", "operand_1", "operand_2"])
-                
-            elif same_op and ops1[0] == ops2[1] and ops1[1] == ops2[0]:
-                pair_type = "operand-order_control"
-                changed_fields.extend(["operand_1", "operand_2"])
-                
-            elif not same_op1 and not same_op2 and same_ans:
-                pair_type = "same_answer_control"
-                changed_fields.extend(["operand_1", "operand_2"])
-                if not same_op: changed_fields.append("operation")
-            
-            if pair_type:
-                # Calculate desired answer based on pair type
-                if pair_type == "operator_transfer":
-                    desired_ans = max(ops2[0], ops2[1]) if op1 == 'max' else min(ops2[0], ops2[1])
-                else:
-                    desired_ans = ans1
+def generate(raw):
+    manifest = json.loads((raw / "split_manifest.json").read_text())
+    payload = (raw / "problems.jsonl").read_bytes()
+    if hashlib.sha256(payload).hexdigest() != manifest["problems_sha256"]:
+        raise ValueError("Problems differ from frozen manifest")
+    problems = list(map(json.loads, payload.splitlines()))
+    index = {(p["operation"], *p["operands"]): p for p in problems}
+    rng = random.Random(manifest["seed"])
+    rows = []
+    for split in manifest["groups"]:
+        buckets = defaultdict(lambda: defaultdict(list))
+        for s, t in permutations([p for p in problems if p["split"] == split], 2):
+            kind = classify(s, t)
+            if not kind:
+                continue
+            a, b = t["operands"]
+            targets = [t]
+            if kind == "operation_transfer":
+                if a > b:
+                    continue
+                targets.append(index[t["operation"], b, a])
+            bundle = []
+            for target in targets:
+                op = s["operation"]
+                ref = index[(op, *target["operands"])] if kind == "operation_transfer" else s
+                desired = target["answer"] if kind.endswith("control") else ref["answer"]
+                same = [x == y for x, y in zip(s["operands"], target["operands"])]
+                changed = [f"operand_{i+1}" for i, equal in enumerate(same) if not equal]
+                if op != target["operation"]:
+                    changed.append("operation")
+                bundle.append(dict(
+                    pair_id=f"{problem_code(s)}-{problem_code(target)}", split=split,
+                    pair_type=kind, source_problem_id=s["problem_id"],
+                    target_problem_id=target["problem_id"],
+                    reference_problem_id=None if kind.endswith("control") else ref["problem_id"],
+                    source_answer=s["answer"], target_answer=target["answer"], desired_answer=desired,
+                    changed_fields=changed, metadata=dict(same_operation=op == target["operation"],
+                        same_operand_1=same[0], same_operand_2=same[1],
+                        same_answer=s["answer"] == target["answer"])))
+            strata = (s["operation"], s["metadata"]["correct_operand_index"],
+                      tuple(bundle[0]["changed_fields"]))
+            buckets[kind][strata].append(bundle)
+        for kind, strata in buckets.items():
+            for candidates in strata.values():
+                rng.shuffle(candidates)
+            count = 0
+            while any(strata.values()) and (count < 60 or kind == "operator_change"):
+                for candidates in strata.values():
+                    if candidates and (count < 60 or kind == "operator_change"):
+                        bundle = candidates.pop()
+                        rows.extend(bundle)
+                        count += len(bundle)
+    write_file(raw / "pairs.jsonl", "".join(json.dumps(r) + "\n" for r in rows).encode())
 
-                # Generate pair record                    
-                pair_record = {
-                    "pair_id": f"pair_cmp_{split_name[:3]}_{pair_counter:03d}",
-                    "split": split_name,
-                    "pair_type": pair_type,
-                    "source_problem_id": p1['problem_id'],
-                    "target_problem_id": p2['problem_id'],
-                    "source_answer": ans1,
-                    "target_answer": ans2,
-                    "desired_answer": desired_ans,
-                    "changed_fields": changed_fields,
-                    "metadata": {
-                        "same_operation": same_op,
-                        "same_operand_1": same_op1,
-                        "same_operand_2": same_op2,
-                        "same_answer": same_ans
-                    }
-                }
-                pairs.append(pair_record)
-                pair_counter += 1
-                
-    return pairs
 
-# Generate pairs for all splits
-all_pairs = []
-for split_name, split_problems in problems_by_split.items():
-    print(f"Generating pairs for {split_name} split (using {len(split_problems)} source problems)...")
-    split_pairs = generate_pairs_for_split(split_name, split_problems)
-    
-    # Group pairs by type to balance
-    pairs_by_type = defaultdict(list)
-    for pair in split_pairs:
-        pairs_by_type[pair['pair_type']].append(pair)
-        
-    print(f"  Found {len(pairs_by_type)} pair types.")
-    
-    if pairs_by_type:
-        # Balance to the maximum representation of any present type defined as MAX_TYPE_COUNT
-        for p_type, pairs in pairs_by_type.items():
-            random.shuffle(pairs)
-            all_pairs.extend(pairs[:MAX_TYPE_COUNT])
-
-random.shuffle(all_pairs)
-
-# Save to JSONL
-pair_output_file = '../raw/pairs.jsonl'
-with open(pair_output_file, 'w') as f:
-    for pair in all_pairs:
-        f.write(json.dumps(pair) + '\n')
-
-print(f"\nSaved {len(all_pairs)} pairs to {pair_output_file}")
-
-# Show distribution of pair types
-df_pairs = pd.DataFrame(all_pairs)
-print("\n--- Pair Type Distribution by Split ---")
-print(pd.crosstab(df_pairs['split'], df_pairs['pair_type']))
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--raw-dir", type=Path, default=RAW)
+    generate(parser.parse_args().raw_dir)

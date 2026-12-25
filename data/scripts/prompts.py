@@ -1,18 +1,23 @@
 import json
 import argparse
-import os
+from pathlib import Path
 from collections import defaultdict
+
+from problems import write_file
 
 parser = argparse.ArgumentParser()
 
 parser.add_argument("-o", "--output_folder", type=str, required=True, help="Output folder name inside ../prompts/")
 parser.add_argument("-v", "--version", type=int, required=True, default=1, help="Prompt template version to use (canonical = 1)")
 
+data_dir = Path(__file__).resolve().parents[1]
+parser.add_argument("--raw-dir", type=Path, default=data_dir / "raw")
+parser.add_argument("--prompts-dir", type=Path, default=data_dir / "prompts")
 args = parser.parse_args()
 
 # Load the template
 templates = {}
-with open('../raw/templates.json', 'r') as f:
+with open(args.raw_dir / 'templates.json', 'r') as f:
     data = json.load(f)
     for k, v in data.items():
         if v["version"] == args.version:
@@ -20,7 +25,7 @@ with open('../raw/templates.json', 'r') as f:
 
 # Load the original problems to lookup operands easily
 problems_map = {}
-with open('../raw/problems.jsonl', 'r') as f:
+with open(args.raw_dir / 'problems.jsonl', 'r') as f:
     for line in f:
         p = json.loads(line)
         problems_map[p['problem_id']] = p
@@ -29,7 +34,7 @@ prompts_by_split = defaultdict(list)
 prompt_counter = 1
 
 # Load the pairs
-with open('../raw/pairs.jsonl', 'r') as f:
+with open(args.raw_dir / 'pairs.jsonl', 'r') as f:
     for line in f:
         pair = json.loads(line)
 
@@ -51,21 +56,19 @@ with open('../raw/pairs.jsonl', 'r') as f:
             "source_indo": templates[src_op]['id'].format(a=src_a, b=src_b),
             "target_english": templates[tgt_op]['en'].format(a=tgt_a, b=tgt_b),
             "target_indo": templates[tgt_op]['id'].format(a=tgt_a, b=tgt_b),
-            "source_answer": str(source_prob['answer']),
-            "target_answer": str(target_prob['answer']),
-            "desired_answer": str(pair['desired_answer'])
+            "source_answer": source_prob['answer'],
+            "target_answer": target_prob['answer'],
+            "desired_answer": pair['desired_answer']
         }
         prompts_by_split[pair['split']].append(prompt_record)
         prompt_counter += 1
 
 # Ensure output directory exists
-output_dir = f"../prompts/{args.output_folder}"
-os.makedirs(output_dir, exist_ok=True)
+output_dir = args.prompts_dir / args.output_folder
+output_dir.mkdir(parents=True, exist_ok=True)
 
 # Save to JSONL for each split
 for split, split_prompts in prompts_by_split.items():
-    output_file = os.path.join(output_dir, f"{split}.jsonl")
-    with open(output_file, 'w') as f:
-        for p in split_prompts:
-            f.write(json.dumps(p) + '\n')
+    output_file = output_dir / f"{split}.jsonl"
+    write_file(output_file, "".join(json.dumps(p) + "\n" for p in split_prompts).encode())
     print(f"Saved {len(split_prompts)} {split} prompts to {output_file}")
