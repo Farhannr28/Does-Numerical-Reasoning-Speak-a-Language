@@ -6,6 +6,10 @@
     "templates": {
       "en": "Answer with only the number. Which is larger, {a} or {b}?",
       "id": "Jawab hanya dengan angka. Mana yang lebih besar, {a} atau {b}?"
+    },
+    "operation_text": {
+      "en": "larger",
+      "id": "lebih besar"
     }
   },
   "comparison_max_v2": {
@@ -15,6 +19,10 @@
     "templates": {
       "en": "Which number is greater: {a} or {b}?",
       "id": "Bilangan mana yang lebih besar: {a} atau {b}?"
+    },
+    "operation_text": {
+      "en": "greater",
+      "id": "lebih besar"
     }
   },
   "comparison_max_v3": {
@@ -24,6 +32,10 @@
     "templates": {
       "en": "Between {a} and {b}, which is larger?",
       "id": "Di antara {a} dan {b}, mana yang lebih besar?"
+    },
+    "operation_text": {
+      "en": "larger",
+      "id": "lebih besar"
     }
   },
   "comparison_max_v4": {
@@ -33,6 +45,10 @@
     "templates": {
       "en": "Find the maximum of {a} and {b}.",
       "id": "Tentukan nilai maksimum dari {a} dan {b}."
+    },
+    "operation_text": {
+      "en": "maximum",
+      "id": "nilai maksimum"
     }
   },
   "comparison_min_v1": {
@@ -42,6 +58,10 @@
     "templates": {
       "en": "Answer with only the number. Which is smaller, {a} or {b}?",
       "id": "Jawab hanya dengan angka. Mana yang lebih kecil, {a} atau {b}?"
+    },
+    "operation_text": {
+      "en": "smaller",
+      "id": "lebih kecil"
     }
   },
   "comparison_min_v2": {
@@ -51,6 +71,10 @@
     "templates": {
       "en": "Which number is smaller: {a} or {b}?",
       "id": "Bilangan mana yang lebih kecil: {a} atau {b}?"
+    },
+    "operation_text": {
+      "en": "smaller",
+      "id": "lebih kecil"
     }
   },
   "comparison_min_v3": {
@@ -60,6 +84,10 @@
     "templates": {
       "en": "Between {a} and {b}, which is smaller?",
       "id": "Di antara {a} dan {b}, mana yang lebih kecil?"
+    },
+    "operation_text": {
+      "en": "smaller",
+      "id": "lebih kecil"
     }
   },
   "comparison_min_v4": {
@@ -69,6 +97,10 @@
     "templates": {
       "en": "Find the minimum of {a} and {b}.",
       "id": "Tentukan nilai minimum dari {a} dan {b}."
+    },
+    "operation_text": {
+      "en": "minimum",
+      "id": "nilai minimum"
     }
   }
 }
