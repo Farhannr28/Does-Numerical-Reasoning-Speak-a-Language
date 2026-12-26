@@ -10,6 +10,7 @@ from time import perf_counter
 
 import torch
 from tqdm.auto import tqdm
+from transformers.masking_utils import create_causal_mask
 
 from data.scripts.problems import write_file
 from .model import load_model, load_tokenizer, runtime_metadata
@@ -79,6 +80,87 @@ def compact_batch(logits, digits):
             for prediction, row in zip(predictions, scores)]
 
 
+class ResidualReplay:
+    """Keep one layer of clean discovery states on device and replay downstream blocks."""
+
+    @torch.inference_mode()
+    def __init__(self, model, prompts):
+        self.model = model
+        self.decoder = model.model
+        if any(kind != "full_attention" for kind in model.config.layer_types):
+            raise ValueError("Residual replay requires full-attention Qwen2 blocks")
+        self.keys = {key: i for i, key in enumerate(prompts)}
+        width = max(len(p.input_ids) for p in prompts.values())
+        ids = torch.zeros((len(prompts), width), dtype=torch.long, device=model.device)
+        self.mask = torch.zeros_like(ids)
+        cols = {site: [] for site in SITES}
+        for i, prompt in enumerate(prompts.values()):
+            offset = width - len(prompt.input_ids)
+            ids[i, offset:] = torch.tensor(prompt.input_ids, device=model.device)
+            self.mask[i, offset:] = 1
+            for site in SITES:
+                cols[site].append(offset + prompt.positions[site][-1])
+        self.cols = {site: torch.tensor(values, device=model.device) for site, values in cols.items()}
+        self.positions = (self.mask.cumsum(-1) - 1).clamp_min(0)
+        self.clean = self.decoder.embed_tokens(ids)
+        self.index = -1
+
+    def block_args(self, hidden, rows):
+        positions = self.positions[rows]
+        mask = create_causal_mask(config=self.model.config, inputs_embeds=hidden,
+                                  attention_mask=self.mask[rows], position_ids=positions,
+                                  past_key_values=None)
+        return dict(attention_mask=mask, position_ids=positions, use_cache=False,
+                    position_embeddings=self.decoder.rotary_emb(hidden, positions))
+
+    @torch.inference_mode()
+    def advance(self, size):
+        self.index += 1
+        layer = self.decoder.layers[self.index]
+        for start in range(0, len(self.clean), size):
+            rows = slice(start, start + size)
+            hidden = self.clean[rows]
+            self.clean[rows] = layer(hidden, **self.block_args(hidden, rows))
+
+    @torch.inference_mode()
+    def patch(self, sources, targets, site):
+        src = [self.keys[key] for key in sources]
+        tgt = [self.keys[key] for key in targets]
+        hidden = self.clean[tgt]  # Advanced indexing gives the patch a private copy.
+        hidden[torch.arange(len(tgt), device=hidden.device), self.cols[site][tgt]] = (
+            self.clean[src, self.cols[site][src]])
+        if self.index + 1 < len(self.decoder.layers):
+            args = self.block_args(hidden, tgt)
+            for i in range(self.index + 1, len(self.decoder.layers)):
+                hidden = self.decoder.layers[i](hidden, **args)
+        return self.model.lm_head(self.decoder.norm(hidden[:, -1:]))[:, 0].float()
+
+
+def check_replay(model, tokenizer, prompts, pair, size, parity):
+    sources = [(pair["source_problem_id"], lang) for lang in LANGS]
+    targets = [(pair["target_problem_id"], lang) for lang in reversed(LANGS)]
+    # Exercise the active batch shape as well as the particular bilingual pair.
+    extra = [key for key in prompts if key not in sources + targets][:max(0, size - 2)]
+    sources.extend(extra)
+    targets.extend(reversed(extra))
+    sources, targets = sources[:size], targets[:size]
+    # Include a longest prompt so the check exercises the sweep's padding width.
+    keys = sources + targets + [max(prompts, key=lambda k: len(prompts[k].input_ids))]
+    replay = ResidualReplay(model, {key: prompts[key] for key in keys})
+    layers = model.model.layers
+    for index, layer in enumerate(layers):
+        replay.advance(size)
+        if index not in (0, len(layers) // 2, len(layers) - 1):
+            continue
+        for site in SITES:
+            _, vectors = hooked_logits(model, tokenizer, [prompts[k] for k in sources], layer, site)
+            expected, _ = hooked_logits(model, tokenizer, [prompts[k] for k in targets], layer, site, vectors)
+            observed = replay.patch(sources, targets, site)
+            torch.testing.assert_close(observed, expected, atol=parity["atol"], rtol=parity["rtol"])
+            if not torch.equal(observed.argmax(-1), expected.argmax(-1)):
+                raise ValueError(f"Replay prediction changed at block {index}, position {site}")
+
+
 def run(model, tokenizer, size, smoke_only, config):
     unique, pairs = load_discovery()
     prompts = {k: encode_question(tokenizer, q) for k, q in unique.items()}
@@ -107,7 +189,7 @@ def run(model, tokenizer, size, smoke_only, config):
         return
     config = dict(config, sites=SITES, denominator_floor=0.001, batch_size=size)
     run_id = hashlib.sha256(json.dumps(config, sort_keys=True).encode()).hexdigest()[:16]
-    out = ROOT / "results/dataset_v2/discovery/residual" / run_id
+    out = ROOT / "results/discovery/residual" / run_id
     out.mkdir(parents=True, exist_ok=True)
     baseline = {}
     for chunk in batches(keys, size):

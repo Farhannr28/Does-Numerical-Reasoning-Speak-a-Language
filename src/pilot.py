@@ -151,5 +151,5 @@ if __name__ == "__main__":
     for split in splits:
         path = CANONICAL / f"{split}.jsonl"
         evaluation = evaluate_questions(model, tokenizer, load_questions(path, split), args.batch_size)
-        saved, _ = save_results(path, ROOT / "results/dataset_v2" / split, evaluation, config)
+        saved, _ = save_results(path, ROOT / "results" / split, evaluation, config)
         print(saved, evaluation["summary"])
