@@ -10,6 +10,7 @@ from pathlib import Path
 from time import perf_counter
 
 import torch
+from tqdm.auto import tqdm
 
 from data.scripts.problems import write_file
 from src.questions import load_questions
@@ -32,7 +33,18 @@ def check_batch_parity(model, tokenizer, prompts):
     errors = {}
     for side in ("left", "right"):
         batched = final_logits(model, tokenizer, sample, side)
-        torch.testing.assert_close(batched, single, atol=atol, rtol=rtol)
+        try:
+            torch.testing.assert_close(batched, single, atol=atol, rtol=rtol)
+        except AssertionError as exc:
+            digit_error = (batched[:, sample[0].digit_ids] - single[:, sample[0].digit_ids]).abs()
+            raise AssertionError(
+                f"Batch parity failed with {side} padding, dtype={model.dtype}, "
+                f"lengths={[len(p.input_ids) for p in sample]}, "
+                f"singleton predictions={single.argmax(-1).tolist()}, "
+                f"batch predictions={batched.argmax(-1).tolist()}, "
+                f"max digit-logit difference={digit_error.max().item():.6g}. "
+                f"See the full-vocabulary comparison below.\n{exc}"
+            ) from exc
         if not torch.equal(batched.argmax(-1), single.argmax(-1)):
             raise ValueError(f"Full-vocabulary prediction changed with {side} padding")
         errors[side] = (batched - single).abs().max().item()
@@ -54,22 +66,24 @@ def evaluate_questions(model, tokenizer, questions, batch_size=8):
         torch.cuda.reset_peak_memory_stats(model.device)
         torch.cuda.synchronize(model.device)
     start = perf_counter()
-    while len(rows) < len(prompts):
-        batch = prompts[len(rows):len(rows) + batch_size]
-        try:
-            scores = score_batch(model, tokenizer, batch)
-            diagnostics = generate_diagnostics(model, tokenizer, batch)
-        except torch.OutOfMemoryError:
-            if len(batch) == 1:
-                raise
-            batch_size = len(batch) // 2
-            retries.append(dict(offset=len(rows), attempted=len(batch), retry=batch_size))
-            print(f"Reducing batch size to {batch_size} at occurrence {len(rows)}")
-            continue
-        for p, score, diag in zip(batch, scores, diagnostics, strict=True):
-            rows.append(dict(**asdict(p.question), rendered_text=p.rendered_text, input_ids=p.input_ids,
-                             positions=p.positions, answer_token_ids=[digits[p.question.answer]],
-                             **score, **diag))
+    with tqdm(total=len(prompts), desc="Baseline inference", unit="prompt") as progress:
+        while len(rows) < len(prompts):
+            batch = prompts[len(rows):len(rows) + batch_size]
+            try:
+                scores = score_batch(model, tokenizer, batch)
+                diagnostics = generate_diagnostics(model, tokenizer, batch)
+            except torch.OutOfMemoryError:
+                if len(batch) == 1:
+                    raise
+                batch_size = len(batch) // 2
+                retries.append(dict(offset=len(rows), attempted=len(batch), retry=batch_size))
+                print(f"Reducing batch size to {batch_size} at occurrence {len(rows)}")
+                continue
+            for p, score, diag in zip(batch, scores, diagnostics, strict=True):
+                rows.append(dict(**asdict(p.question), rendered_text=p.rendered_text, input_ids=p.input_ids,
+                                 positions=p.positions, answer_token_ids=[digits[p.question.answer]],
+                                 **score, **diag))
+            progress.update(len(batch))
     if gpu:
         torch.cuda.synchronize(model.device)
     elapsed = perf_counter() - start
@@ -110,8 +124,9 @@ def save_results(path, output_dir, evaluation, config):
     run_id = hashlib.sha256(json.dumps(config, sort_keys=True).encode()).hexdigest()[:16]
     result = dict(run_id=run_id, config=config, pair_rows=len(pairs), **evaluation)
     output_dir.mkdir(parents=True, exist_ok=True)
-    result_path = output_dir / f"direct_token_{run_id}.json"
-    write_file(result_path, (json.dumps(result, indent=2) + "\n").encode())
+    result_path = output_dir / f"baseline_summary_{run_id}.json"
+    compact = {key: value for key, value in result.items() if key != "questions"}
+    write_file(result_path, (json.dumps(compact, indent=2) + "\n").encode())
     csv_text = io.StringIO(newline="")
     writer = csv.DictWriter(csv_text, fieldnames=list(pairs[0]))
     writer.writeheader()

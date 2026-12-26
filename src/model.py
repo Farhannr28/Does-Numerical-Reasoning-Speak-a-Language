@@ -16,11 +16,13 @@ def load_tokenizer():
     return tokenizer
 
 
-def load_model(seed: int):
+def load_model(seed: int, *, force_fp32: bool = False):
     if not torch.cuda.is_available():
         raise RuntimeError("Checkpoint scoring requires a CUDA GPU.")
     torch.manual_seed(seed)
-    dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float32
+    dtype = torch.bfloat16 if not force_fp32 and torch.cuda.is_bf16_supported() else torch.float32
+    if dtype == torch.float32:
+        torch.set_float32_matmul_precision("highest")
     model = AutoModelForCausalLM.from_pretrained(
         MODEL_ID, revision=REVISION, dtype=dtype, attn_implementation="eager",
     ).to("cuda:0").eval()

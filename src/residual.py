@@ -9,6 +9,7 @@ from itertools import product
 from time import perf_counter
 
 import torch
+from tqdm.auto import tqdm
 
 from data.scripts.problems import write_file
 from .model import load_model, load_tokenizer, runtime_metadata
@@ -116,7 +117,7 @@ def run(model, tokenizer, size, smoke_only, config):
         dict(**asdict(prompts[k]), **baseline[k]) for k in keys])).encode())
     summary = []
     for site in SITES:
-        for index, layer in enumerate(layers):
+        for index, layer in enumerate(tqdm(layers, desc=f"Residual patching · {site}", unit="layer")):
             path = out / f"{site}-{index:02}.jsonl"
             if path.exists():
                 summarize(path, summary)
@@ -155,7 +156,6 @@ def run(model, tokenizer, size, smoke_only, config):
                                                 denominator=denominator, recovery=recovery)))
             write_file(path, ("\n".join(rows) + "\n").encode())
             summarize(path, summary)
-            print(path, flush=True)
     stream = io.StringIO()
     writer = csv.DictWriter(stream, fieldnames=list(summary[0]))
     writer.writeheader()
