@@ -1,0 +1,27 @@
+{
+  "implementation_sha256": "ae18883ee09d00d3a745bf63d0661cfd45eb9b975bfa90a718a0ef162309b31b",
+  "schema_version": 1,
+  "parent_run_id": "17597c2016b14019",
+  "runtime": {
+    "model_id": "Qwen/Qwen2.5-3B-Instruct",
+    "revision": "aa8e72537993ba99e69dfaafa59ed015b17504d1",
+    "seed": 42,
+    "dtype": "torch.float32",
+    "device": "cuda:0",
+    "gpu": "Tesla T4",
+    "gpu_memory_bytes": 15637086208,
+    "attention_backend": "eager",
+    "layers": 36,
+    "query_heads": 16,
+    "kv_heads": 2,
+    "hidden_size": 2048,
+    "torch": "2.12.0+cu130",
+    "cuda": "13.0",
+    "transformers": "5.9.0",
+    "tokenizers": "0.22.2",
+    "python": "3.13.18"
+  },
+  "batch_size": 16,
+  "selection_sha256": "422e06c92e25a866e58d4454a7c721fd327fed660592405dc79b20fa45e8659a",
+  "denominator_floor": 0.001
+}
