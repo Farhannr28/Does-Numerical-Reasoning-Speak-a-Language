@@ -12,7 +12,7 @@ from time import perf_counter
 import torch
 
 from data.scripts.problems import write_file
-from src.dataset import load_questions
+from src.questions import load_questions
 from src.model import load_model, load_tokenizer, runtime_metadata
 from src.scoring import final_logits, generate_diagnostics, score_batch
 from src.tokenization import encode_question
