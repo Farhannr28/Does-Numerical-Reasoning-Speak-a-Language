@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "implementation_sha256": "ff6bbbcd6c6d4f5e592ff4f8e86941dc7e9fef46b07f544380c5728725340d83",
+  "parent_run_id": "17597c2016b14019",
+  "baseline_sha256": "9a7f42521d739bbddfdc4da6e30592e2cdf1ca51615e3c21280309addad279ee",
+  "denominator_floor": 0.001,
+  "sensitivity_floor": 1,
+  "seed": 42,
+  "replicates": 1000,
+  "numpy_version": "2.5.5"
+}

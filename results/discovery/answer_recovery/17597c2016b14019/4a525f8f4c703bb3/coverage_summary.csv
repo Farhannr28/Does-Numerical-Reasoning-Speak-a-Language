@@ -1,0 +1,7 @@
+pair_type,pairs,eligible_pairs,source_en_correct,source_en_count,source_id_correct,source_id_count,target_en_correct,target_en_count,target_id_correct,target_id_count,reference_en_correct,reference_en_count,reference_id_correct,reference_id_count
+operand_change,60,42,60,60,46,60,60,60,53,60,60,60,46,60
+operand_order_control,60,47,60,60,53,60,60,60,54,60,0,0,0,0
+operation_transfer,60,43,60,60,58,60,60,60,53,60,60,60,52,60
+operator_change,108,80,108,108,94,108,108,108,94,108,108,108,94,108
+same_answer_control,60,39,60,60,48,60,60,60,50,60,0,0,0,0
+same_operation_control,60,45,60,60,49,60,60,60,56,60,0,0,0,0
