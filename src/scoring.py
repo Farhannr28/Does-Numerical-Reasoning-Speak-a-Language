@@ -17,6 +17,10 @@ def final_logits(model, tokenizer, batch: list[EncodedQuestion], padding_side="l
     inputs = padded_inputs(tokenizer, batch, model.device, padding_side)
     mask = inputs.attention_mask
     position_ids = (mask.cumsum(-1) - 1).clamp_min(0)
+    if padding_side == "left":
+        # Every row ends on its prediction token; project the full vocabulary only there.
+        return model(**inputs, position_ids=position_ids, use_cache=False,
+                     logits_to_keep=1).logits[:, 0].float()
     columns = torch.arange(mask.size(1), device=model.device)
     final = columns.expand_as(mask).masked_fill(mask == 0, -1).max(dim=1).values
     logits = model(**inputs, position_ids=position_ids, use_cache=False).logits
