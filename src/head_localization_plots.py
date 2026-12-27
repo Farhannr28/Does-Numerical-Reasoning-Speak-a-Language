@@ -45,7 +45,7 @@ def add_effect_trace(fig, rows, name, color, row, symbols, mode):
                   row=row, col=1)
 
 
-def plot_results(directory):
+def plot_results(directory, *, show_html=None):
     manifest = json.loads((directory / "candidate_manifest.json").read_bytes())
     complete = [s for s in manifest["sites"] if s["status"] == "complete"]
     if not complete:
@@ -84,7 +84,7 @@ def plot_results(directory):
             height=850, margin=dict(t=130, b=115), legend=dict(orientation="h", y=-.14),
             hovermode="closest")
         path = directory / f"{site['pair_type']}_heads_L{site['layer']:02}_{site['position']}.html"
-        save_figure(fig, path)
+        save_figure(fig, path, show_html=show_html)
         paths.append(path)
     return paths
 

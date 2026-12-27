@@ -1,18 +1,21 @@
 """Experiment 2B: localize and compare discovery-selected query-head outputs."""
 import argparse
+import csv
 import json
 import math
 from collections import defaultdict
 from itertools import product
 from pathlib import Path
 from statistics import mean
+from tempfile import TemporaryDirectory
 from time import perf_counter
 
 import numpy as np
 
 from data.scripts.problems import write_file
 from .answer_recovery import (Discovery, GroupResampling, LANGS, CONTROL_TYPES, csv_bytes, digest,
-                              effect, validated_patches)
+                              effect, validated_patches, file_digest, JSON_DECODER, verified_outputs,
+                              mark_verified, component_jobs)
 
 TASKS = ("operand_change", "operation_transfer")
 RANK_RULE = ("At each qualifying site, rank eligible mean raw effect separately for EN→EN and ID→ID; "
@@ -41,11 +44,7 @@ def patch_rows(discovery, patches, identity):
         donor = pair["source_answer"]
         for s, t in DIRECTIONS:
             scores = patches[pid, s, t]
-            base = discovery.baseline[pair["target_problem_id"], t]["digit_logits"]
-            denominator = None
-            if desired != original:
-                ref = discovery.baseline[pair["reference_problem_id"], t]["digit_logits"]
-                denominator = ref[desired] - ref[original] - (base[desired] - base[original])
+            base, denominator = discovery.target_scores[pid, t]
             values = effect(scores, base, desired, original, discovery.digits, denominator, floor)
             copy = scores["prediction"] == discovery.digits[donor]
             if pair["pair_type"] == "operation_transfer" and copy:
@@ -71,6 +70,17 @@ def read_shard(discovery, path, identity, hashes):
     return validated_patches(discovery, data, identity)
 
 
+def verify_residual_inputs(discovery, selection):
+    parent = discovery.config
+    residual_files = {f"{site}-{layer:02}.jsonl" for site, layer in
+                      product(parent["sites"], range(parent["layers"]))}
+    if set(selection["shards"]) != residual_files:
+        raise ValueError("Incomplete residual selection provenance")
+    for name, expected in selection["shards"].items():
+        if file_digest(discovery.parent / name) != expected:
+            raise ValueError(f"Residual selection hash differs: {name}")
+
+
 def validate_component_run(discovery, component_run):
     """Check the parent, the frozen branch selection and the chosen head sites."""
     config_path = component_run / "config.json"
@@ -88,14 +98,6 @@ def validate_component_run(discovery, component_run):
             or selection["parent_run_id"] != discovery.parent.name
             or selection["baseline_sha256"] != discovery.baseline_hash):
         raise ValueError("Component run disagrees with its parent or selection")
-    residual_files = {f"{site}-{layer:02}.jsonl" for site, layer in
-                      product(parent["sites"], range(parent["layers"]))}
-    if set(selection["shards"]) != residual_files:
-        raise ValueError("Incomplete residual selection provenance")
-    for name, expected in selection["shards"].items():
-        if digest((discovery.parent / name).read_bytes()) != expected:
-            raise ValueError(f"Residual selection hash differs: {name}")
-
     hashes = {"config.json": digest(config_bytes), "../selection.json": digest(selection_bytes)}
     attention = []
     seen_sites = set()
@@ -172,23 +174,6 @@ def cohort_groups(rows):
     return groups
 
 
-def interval(rows, values, resampling):
-    """Descriptive intervals from shared operand-group draws and group deletion."""
-    if not len(values):
-        return dict(ci_low=None, ci_high=None, empty_replicates=None, delete_min=None, delete_max=None)
-    weights, deletion = resampling.weights(rows)
-    totals = weights.sum(axis=1)
-    keep = totals > 0
-    sampled = np.einsum("ij,j->i", weights[keep], values) / totals[keep]
-    totals = deletion.sum(axis=1)
-    retained = totals > 0
-    deleted = np.einsum("ij,j->i", deletion[retained], values) / totals[retained]
-    low, high = np.quantile(sampled, [.025, .975]).tolist() if len(sampled) else (None, None)
-    return dict(ci_low=low, ci_high=high, empty_replicates=int((~keep).sum()),
-                delete_min=float(deleted.min()) if len(deleted) else None,
-                delete_max=float(deleted.max()) if len(deleted) else None)
-
-
 def summarize_measurements(pairs, direction, comparison, resampling):
     """A comparison uses the same pair in both terms, with matched eligibility."""
     left = [pair[direction] for pair in pairs]
@@ -203,7 +188,7 @@ def summarize_measurements(pairs, direction, comparison, resampling):
         measurements[f"mean_{metric}"] = float(values.mean()) if len(values) else None
         if metric in ("raw_effect", "recovery"):
             measurements.update({f"{metric}_{k}": v for k, v in
-                                 interval([left[i] for i in valid], values, resampling).items()})
+                                 resampling.interval([left[i] for i in valid], values).items()})
         if metric == "recovery":
             # For ID→ID versus EN→EN, both normalization denominators must qualify.
             stable = [j for j, i in enumerate(valid) if left[i]["denominator"] > 1
@@ -299,37 +284,14 @@ def run(parent, component_run, output=None, replicates=1000, seed=42):
     if replicates < 1:
         raise ValueError("Replicates must be positive")
     discovery = Discovery(parent)
-    config, sites, hashes = validate_component_run(discovery, component_run)
-    count = discovery.config["query_heads"]
-    resampling = GroupResampling(discovery.groups, seed, replicates)
-    all_rows, directions, contrasts, reversals, rankings, manifest_sites = [], [], [], [], [], []
-    for site in sites:
-        layer, pos, task = site["layer"], site["position"], site["pair_type"]
-        paths = [component_run / f"{pos}-{layer:02}-query_head_out-{h:02}.jsonl" for h in range(count)]
-        missing = [p.name for p in paths if not p.exists()]
-        site_manifest = dict(**site, expected_heads=count, missing_shards=missing,
-                             status="pending" if missing else "complete")
-        manifest_sites.append(site_manifest)
-        site_directions = []
-        for head, path in enumerate(paths):
-            if not path.exists():
-                continue
-            identity = component_run.name, layer, pos, "query_head_out", head
-            patches = read_shard(discovery, path, identity, hashes)
-            rows = patch_rows(discovery, patches, identity)
-            head_directions, head_contrasts = summarize_head(rows, task, resampling)
-            all_rows.extend(rows)
-            site_directions.extend(head_directions)
-            contrasts.extend(head_contrasts)
-            reversals.extend(summarize_reversals(rows, task, resampling))
-        directions.extend(site_directions)
-        if not missing:
-            nomination = rank_heads(site_directions, count, task)
-            site_manifest.update(nomination)
-            rankings.extend(dict(parent_run_id=parent.name, intervention_run_id=component_run.name,
-                                 layer=layer, position=pos, pair_type=task, **row)
-                            for row in nomination["rankings"])
-    settings = dict(schema_version=1, parent_run_id=parent.name, component_run_id=component_run.name,
+    config = json.loads((component_run / "config.json").read_bytes())
+    selection_path = component_run.parent / "selection.json"
+    verify_residual_inputs(discovery, json.loads(selection_path.read_bytes()))
+    inputs = [component_run / "config.json", component_run / "head_selection.json"]
+    inputs.extend(p for p, _ in component_jobs(discovery, component_run.parent, component_run.name) if p.exists())
+    hashes = {p.name: file_digest(p) for p in inputs}
+    hashes["../selection.json"] = file_digest(selection_path)
+    settings = dict(schema_version=2, json_decoder=JSON_DECODER, parent_run_id=parent.name, component_run_id=component_run.name,
                     baseline_sha256=discovery.baseline_hash, input_sha256=hashes,
                     runtime=config["runtime"], nomination_rule=RANK_RULE, seed=seed, replicates=replicates,
                     numpy_version=np.__version__, denominator_floor=discovery.config["denominator_floor"],
@@ -338,20 +300,72 @@ def run(parent, component_run, output=None, replicates=1000, seed=42):
     analysis_id = digest(json.dumps(settings, sort_keys=True).encode())[:16]
     output = (output or parent.parents[1] / "head_localization" / parent.name / component_run.name) / analysis_id
     output.mkdir(parents=True, exist_ok=True)
+    if verified_outputs(output, analysis_id):
+        print(f"Reused verified head localization in {perf_counter()-started:.2f}s. Results: {output}")
+        return output
+    _, sites, validated = validate_component_run(discovery, component_run)
+    with TemporaryDirectory(dir=output) as temp:
+        stage = Path(temp)
+        count = analyze_heads(discovery, component_run, sites, validated, settings, analysis_id, stage)
+        if validated != hashes:
+            raise ValueError("Component inventory changed or contains unexpected shards")
+        files = {}
+        for path in sorted(stage.iterdir()):
+            files[path.name] = file_digest(path)
+            path.replace(output / path.name)
+        mark_verified(output, analysis_id, files)
+    print(f"Validated {count:,} head-pair-direction rows in {perf_counter()-started:.2f}s. Results: {output}")
+    return output
+
+
+def analyze_heads(discovery, component_run, sites, hashes, settings, analysis_id, output):
+    count = discovery.config["query_heads"]
+    resampling = GroupResampling(discovery.groups, settings["seed"], settings["replicates"])
+    directions, contrasts, reversals, rankings, manifest_sites = [], [], [], [], []
+    example_count = 0
+    with (output / "pair_effects.csv").open("w", newline="") as stream:
+        writer = None
+        for site in sites:
+            layer, pos, task = site["layer"], site["position"], site["pair_type"]
+            paths = [component_run / f"{pos}-{layer:02}-query_head_out-{h:02}.jsonl" for h in range(count)]
+            missing = [p.name for p in paths if not p.exists()]
+            site_manifest = dict(**site, expected_heads=count, missing_shards=missing,
+                                 status="pending" if missing else "complete")
+            manifest_sites.append(site_manifest)
+            site_directions = []
+            for head, path in enumerate(paths):
+                if not path.exists():
+                    continue
+                identity = component_run.name, layer, pos, "query_head_out", head
+                patches = read_shard(discovery, path, identity, hashes)
+                rows = patch_rows(discovery, patches, identity)
+                head_directions, head_contrasts = summarize_head(rows, task, resampling)
+                if writer is None:
+                    writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
+                    writer.writeheader()
+                writer.writerows(rows)
+                example_count += len(rows)
+                site_directions.extend(head_directions)
+                contrasts.extend(head_contrasts)
+                reversals.extend(summarize_reversals(rows, task, resampling))
+            directions.extend(site_directions)
+            if not missing:
+                nomination = rank_heads(site_directions, count, task)
+                site_manifest.update(nomination)
+                rankings.extend(dict(parent_run_id=discovery.parent.name, intervention_run_id=component_run.name,
+                                     layer=layer, position=pos, pair_type=task, **row)
+                                for row in nomination["rankings"])
     write_file(output / "config.json", json.dumps(settings, indent=2).encode(), freeze=True)
     write_file(output / "coverage_summary.csv", csv_bytes(discovery.coverage_summary()))
-    for filename, rows in (("pair_effects.csv", all_rows), ("head_directions.csv", directions),
+    for filename, rows in (("head_directions.csv", directions),
                            ("head_contrasts.csv", contrasts), ("target_reversal_contrasts.csv", reversals),
                            ("head_rankings.csv", rankings)):
         if rows:
             write_file(output / filename, csv_bytes(rows))
     manifest = dict(**settings, analysis_id=analysis_id, complete=all(s["status"] == "complete" for s in manifest_sites),
-                    sites=manifest_sites, validated_head_shards=len(all_rows) // len(discovery.expected))
+                    sites=manifest_sites, validated_head_shards=example_count // len(discovery.expected))
     write_file(output / "candidate_manifest.json", json.dumps(manifest, indent=2).encode(), freeze=True)
-    print(f"Validated {len(all_rows):,} head-pair-direction rows; "
-          f"{len(rankings)} ranked heads in {sum(s['status'] == 'complete' for s in manifest_sites)} complete sites. "
-          f"{perf_counter()-started:.2f}s. Results: {output}", flush=True)
-    return output
+    return example_count
 
 
 if __name__ == "__main__":
