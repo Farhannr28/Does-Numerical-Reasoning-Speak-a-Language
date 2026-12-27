@@ -58,7 +58,7 @@ def plot_results(directory, *, show_html=None):
     for site in complete:
         d = selected_rows(directions, site)
         c = selected_rows(contrasts, site)
-        fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=.16,
+        fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=.14,
                             subplot_titles=["Donor → target · raw effect", "Paired language differences"])
         colors = (palette.synth_pink, palette.synth_orange, palette.synth_green, palette.synth_cyan)
         # Stars mark nominations for the corresponding target language in within-language comparisons.
@@ -81,7 +81,7 @@ def plot_results(directory, *, show_html=None):
                   f"<br><sup>Eligible n = {site['eligible_pairs']} pairs per direction. "
                   f"Pooled attention branch effect = {site['attention_effect']:.4g} logits. "
                   "Stars denote within-language nominations.</sup>",
-            height=850, margin=dict(t=130, b=115), legend=dict(orientation="h", y=-.14),
+            height=1200, margin=dict(t=130, b=115), legend=dict(orientation="h", y=-.14),
             hovermode="closest")
         path = directory / f"{site['pair_type']}_heads_L{site['layer']:02}_{site['position']}.html"
         save_figure(fig, path, show_html=show_html)
