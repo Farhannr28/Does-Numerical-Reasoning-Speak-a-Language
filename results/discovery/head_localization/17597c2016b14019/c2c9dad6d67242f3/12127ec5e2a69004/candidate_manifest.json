@@ -1,11 +1,12 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
+  "json_decoder": "orjson-3.13.0",
   "parent_run_id": "17597c2016b14019",
   "component_run_id": "c2c9dad6d67242f3",
   "baseline_sha256": "9a7f42521d739bbddfdc4da6e30592e2cdf1ca51615e3c21280309addad279ee",
   "input_sha256": {
     "config.json": "2a192814fc20e4e791ae10a635b1cb742562cf2d8802fa8ffe96dfbc871630e5",
-    "../selection.json": "422e06c92e25a866e58d4454a7c721fd327fed660592405dc79b20fa45e8659a",
+    "head_selection.json": "ce837ef82825dfda706eaa327e5288da9dc5fd14e3da451199c89a3014f700e5",
     "final-33-attention_out.jsonl": "3b4336d1ba855cd90355e49df3fad3631ae3a310ee4a6e457aaffc6b0cd54e50",
     "final-33-mlp_out.jsonl": "06e4440c9c365156dafdb78df8bd5ec192c5e231e4c0e8c93157b1597d4aa58d",
     "final-34-attention_out.jsonl": "d7862ad0ff58f8e69071516adbedc1f4c1c7c9a6bba10d4c454da8805e0b0d94",
@@ -22,7 +23,6 @@
     "operation_last-03-mlp_out.jsonl": "0889e13927a7b5ddf53becccbf561254d3a506bb056de7594c3155846b7916fb",
     "operation_last-02-attention_out.jsonl": "c0b3956bf4370b6d04e810648c633f15584a0fa64b42f6647516a3f36ae026b1",
     "operation_last-02-mlp_out.jsonl": "960900bd24208e7713442bc88b99dc22816a983d38f20abcbd18e01c45d8377e",
-    "head_selection.json": "ce837ef82825dfda706eaa327e5288da9dc5fd14e3da451199c89a3014f700e5",
     "a-00-query_head_out-00.jsonl": "7e52bafc6bd7593959939191800d3c5a940f560d91ead2b6ebf2286e41276657",
     "a-00-query_head_out-01.jsonl": "c2e25bf4b5bafdf89324ddb0e4a0f52f7fa9fff4ddd3043d20f0c181f4d25098",
     "a-00-query_head_out-02.jsonl": "a734d92bad44868540390fedde70fe033c934c5b5372164eb4be02894cd3c8f6",
@@ -54,7 +54,8 @@
     "operation_last-02-query_head_out-12.jsonl": "b6dff265c606506dc7060d8447c51aa196214a1ec76d74511e4397703e31f78a",
     "operation_last-02-query_head_out-13.jsonl": "2057268df5896fd6d8b2bfa92e74bad0f5508bbe4a7d1baa018f09dea8e83c8d",
     "operation_last-02-query_head_out-14.jsonl": "3ff0098a1ca262d82a072a3717630cf1fcc1bd0079f91e399efb30456b24dff9",
-    "operation_last-02-query_head_out-15.jsonl": "d8bcec36e15df1fbaf1b1909a921b7e4e18729fd8a14c20b4f226ff8d2862f13"
+    "operation_last-02-query_head_out-15.jsonl": "d8bcec36e15df1fbaf1b1909a921b7e4e18729fd8a14c20b4f226ff8d2862f13",
+    "../selection.json": "422e06c92e25a866e58d4454a7c721fd327fed660592405dc79b20fa45e8659a"
   },
   "runtime": {
     "model_id": "Qwen/Qwen2.5-3B-Instruct",
@@ -78,12 +79,12 @@
   "nomination_rule": "At each qualifying site, rank eligible mean raw effect separately for EN\u2192EN and ID\u2192ID; nominate up to two strictly positive heads per language, lower head index breaks ties; freeze the union for follow-up.",
   "seed": 42,
   "replicates": 1000,
-  "numpy_version": "2.5.5",
+  "numpy_version": "2.4.6",
   "denominator_floor": 0.001,
   "sensitivity_floor": 1,
-  "analysis_sha256": "7fdbfcdbad2396e8107b44a732e7d88ea45c6353412ae90317be2691250c55d4",
-  "shared_analysis_sha256": "ddea33e9aee0d871d15ca959243e44a799a7a936d67f8a6453fe0d7fc5d64a74",
-  "analysis_id": "4268175747f71830",
+  "analysis_sha256": "64f7b9d92168d6db84ac31f10602c7332162419a5732618d8b60d54c66678061",
+  "shared_analysis_sha256": "449de083e4122e914210ae1b91d6a13876295a3c9388129717b0b14693b6bae7",
+  "analysis_id": "12127ec5e2a69004",
   "complete": true,
   "sites": [
     {
