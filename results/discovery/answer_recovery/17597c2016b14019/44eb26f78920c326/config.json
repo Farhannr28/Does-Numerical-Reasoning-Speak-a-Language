@@ -1,0 +1,12 @@
+{
+  "schema_version": 2,
+  "json_decoder": "orjson-3.13.0",
+  "implementation_sha256": "449de083e4122e914210ae1b91d6a13876295a3c9388129717b0b14693b6bae7",
+  "parent_run_id": "17597c2016b14019",
+  "baseline_sha256": "9a7f42521d739bbddfdc4da6e30592e2cdf1ca51615e3c21280309addad279ee",
+  "denominator_floor": 0.001,
+  "sensitivity_floor": 1,
+  "seed": 42,
+  "replicates": 1000,
+  "numpy_version": "2.4.6"
+}

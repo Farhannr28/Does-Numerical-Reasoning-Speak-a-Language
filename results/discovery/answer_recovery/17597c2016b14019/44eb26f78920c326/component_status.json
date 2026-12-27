@@ -1,0 +1,13 @@
+{
+  "selection_available": true,
+  "runs": [
+    {
+      "run_id": "c2c9dad6d67242f3",
+      "branches_complete": 16,
+      "branches_expected": 16,
+      "head_selection_available": true,
+      "heads_complete": 32,
+      "heads_expected": 32
+    }
+  ]
+}
