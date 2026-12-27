@@ -1,0 +1,22 @@
+{
+  "stage": "preflight",
+  "design_sha256": "44c08a7bb7f68b23cd82de214d1029627bbca1219d565d3e4df4004484c8270d",
+  "groups": 13,
+  "reversal_bundles": 30,
+  "logical_counts": {
+    "clean": 208,
+    "interchange": 15136,
+    "resample": 4784,
+    "copy_control": 2752
+  },
+  "sha256": {
+    "prompts": "2edd9ae0760b694e5c3a00127b0adfad914977d1b212ab38b5675d961fcf7f7d",
+    "jobs": "55e6173e4b46c1b9dab84e72c1f01929586f6dc447c43b96cf73e0ade73f5139"
+  },
+  "unique_full_input_edits": {
+    "canonical_v1/L0/a": 4584,
+    "canonical_v1/L2/operation_last": 5064,
+    "v4_with_v1_instruction/L0/a": 4584,
+    "v4_with_v1_instruction/L2/operation_last": 5064
+  }
+}
