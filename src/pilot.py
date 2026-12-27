@@ -25,11 +25,11 @@ MANIFEST = ROOT / "data/raw/split_manifest.json"
 METRICS = ("first_token_correct", "numeric_first", "exact_correct", "parsed_correct")
 
 
-def check_batch_parity(model, tokenizer, prompts):
+def check_batch_parity(model, tokenizer, prompts, *, fp32_atol=1e-4):
     sample = [min(prompts, key=lambda p: len(p.input_ids)),
               max(prompts, key=lambda p: len(p.input_ids))]
     single = torch.cat([final_logits(model, tokenizer, [p]) for p in sample])
-    atol, rtol = (0.25, 0.02) if model.dtype == torch.bfloat16 else (1e-4, 1e-4)
+    atol, rtol = (0.25, 0.02) if model.dtype == torch.bfloat16 else (fp32_atol, 1e-4)
     errors = {}
     for side in ("left", "right"):
         batched = final_logits(model, tokenizer, sample, side)

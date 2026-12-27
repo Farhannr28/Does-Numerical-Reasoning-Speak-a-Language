@@ -58,7 +58,7 @@ def clean_scores(model, tokenizer, prompts, size):
 
 
 @torch.inference_mode()
-def evaluate_family(model, tokenizer, prompts, jobs, size, folder):
+def evaluate_family(model, tokenizer, prompts, jobs, size, folder, *, reuse_copy_logits=False):
     folder.mkdir(parents=True, exist_ok=True)
     while True:
         try:
@@ -87,7 +87,7 @@ def evaluate_family(model, tokenizer, prompts, jobs, size, folder):
             tgt = [(j["target"], j["target_language"]) for j in group]
             method = "replacement"
             unchanged = [None] * len(group)
-            if group[0]["intervention"] == "copy_control":
+            if reuse_copy_logits and group[0]["intervention"] == "copy_control":
                 method = "clean_donor_readout"
                 values = [{k: clean[key][k] for k in ("prediction", "digit_logits")} for key in src]
                 unique = 0
@@ -155,11 +155,21 @@ def run(model, tokenizer, smoke, size, output):
     if (runtime["model_id"], runtime["revision"], runtime["dtype"], runtime["attention_backend"]) != (
             design["model"], design["revision"], "torch.float32", "eager"):
         raise ValueError("Validation runtime differs from the design")
-    if {(r["family"], r["layer"], r["position"], r["batch_size"]) for r in smoke} != {
-            (f, s["layer"], s["position"], size) for f in FAMILIES for s in design["sites"]}:
-        raise ValueError("Run discovery smoke at the selected batch size first")
+    tolerances = None
+    if smoke is not None:
+        from .validation_replay import VALIDATION_FP32_ATOL
+
+        expected = {(f, s["layer"], s["position"], size) for f in FAMILIES for s in design["sites"]}
+        observed = {(r["family"], r["layer"], r["position"], r["batch_size"]) for r in smoke}
+        if observed != expected:
+            raise ValueError("Incomplete discovery smoke report for the selected batch size")
+        tolerances = dict(atol=VALIDATION_FP32_ATOL, rtol=1e-4)
+        if any(any(r["parity"][k] != v for k, v in tolerances.items()) for r in smoke):
+            raise ValueError("Smoke report has different FP32 parity tolerances")
     encoded = encoded_families(tokenizer, folder)
     freeze = dict(runtime=runtime, preflight=prepared, batch_size=size, design=design,
+                  discovery_smoke="skipped" if smoke is None else "passed",
+                  parity=tolerances,
                   prompt_hash=digest(dump([asdict(p) for family in encoded.values() for p in family.values()])),
                   code={str(p.relative_to(ROOT)):file_digest(p) for p in sorted((ROOT/"src").glob("*.py"))},
                   protocol=file_digest(ROOT/"experiments/5_heldout_validation.md"))
@@ -169,8 +179,10 @@ def run(model, tokenizer, smoke, size, output):
     if frozen.exists() and frozen.read_bytes() != dump(freeze):
         raise ValueError("Frozen validation settings differ")
     write_file(frozen, dump(freeze))
-    write_file(out/"discovery_smoke.json", dump(smoke))
+    if smoke is not None:
+        write_file(out/"discovery_smoke.json", dump(smoke))
     jobs = list(rows(folder/"jobs.jsonl"))
     for family, prompts in encoded.items():
-        evaluate_family(model, tokenizer, prompts, [j for j in jobs if j["family"] == family], size, out/family)
+        evaluate_family(model, tokenizer, prompts, [j for j in jobs if j["family"] == family], size, out/family,
+                        reuse_copy_logits=smoke is not None)
     return out

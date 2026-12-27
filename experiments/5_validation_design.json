@@ -1,0 +1,217 @@
+{
+  "status": "proposed",
+  "seed": 42,
+  "model": "Qwen/Qwen2.5-3B-Instruct",
+  "revision": "aa8e72537993ba99e69dfaafa59ed015b17504d1",
+  "inputs": {
+    "data/raw/split_manifest.json": "7eeb5d7b43d1feaf7caede4d4335aa956e580859cf322a5bd0f15442f7e94592",
+    "data/raw/problems.jsonl": "f99e3164c9a47b458559ee07109cf5cdb2f3bdb0196bbefa2e50f5ea8c7afd5b",
+    "data/raw/pairs.jsonl": "ad027df6ed998bb68cad03e4bef39b70a74a9e456067b5f781c830a0d7cf80ff",
+    "data/raw/templates.json": "6b3591751c10f2e215ba055324e9ba144b60e53f21f5090b91fead37230d1757",
+    "data/prompts/canonical/heldout.jsonl": "cdda5fc1403033311615ca46e6d836bc8f4db27f4751368c232e0ee182a49b3c",
+    "results/discovery/residual/17597c2016b14019/baseline.json": "9a7f42521d739bbddfdc4da6e30592e2cdf1ca51615e3c21280309addad279ee",
+    "results/discovery/components/17597c2016b14019/selection.json": "422e06c92e25a866e58d4454a7c721fd327fed660592405dc79b20fa45e8659a",
+    "results/discovery/head_localization/17597c2016b14019/c2c9dad6d67242f3/12127ec5e2a69004/candidate_manifest.json": "50a51fadfa50d3ae221eadb43dd3629550007ca97a9af4e00ec53d094cd41865"
+  },
+  "sites": [
+    {
+      "layer": 0,
+      "position": "a",
+      "task": "operand_change",
+      "heads": [
+        1,
+        4
+      ],
+      "random_sets": {
+        "1": [
+          [
+            15
+          ],
+          [
+            2
+          ],
+          [
+            6
+          ],
+          [
+            10
+          ]
+        ],
+        "2": [
+          [
+            14,
+            15
+          ],
+          [
+            7,
+            11
+          ],
+          [
+            10,
+            15
+          ],
+          [
+            12,
+            15
+          ]
+        ]
+      },
+      "donors": {
+        "cmp_max_00_02": "cmp_max_03_05",
+        "cmp_max_00_03": "cmp_max_06_04",
+        "cmp_max_00_07": "cmp_max_06_03",
+        "cmp_max_00_09": "cmp_max_04_06",
+        "cmp_max_01_04": "cmp_max_00_02",
+        "cmp_max_02_00": "cmp_max_06_03",
+        "cmp_max_02_06": "cmp_max_05_07",
+        "cmp_max_02_08": "cmp_max_05_03",
+        "cmp_max_03_00": "cmp_max_04_01",
+        "cmp_max_03_05": "cmp_max_00_09",
+        "cmp_max_03_06": "cmp_max_07_08",
+        "cmp_max_03_08": "cmp_max_06_04",
+        "cmp_max_04_01": "cmp_max_08_07",
+        "cmp_max_04_06": "cmp_max_05_03",
+        "cmp_max_05_03": "cmp_max_00_02",
+        "cmp_max_05_07": "cmp_max_03_08",
+        "cmp_max_06_02": "cmp_max_09_00",
+        "cmp_max_06_03": "cmp_max_00_09",
+        "cmp_max_06_04": "cmp_max_07_00",
+        "cmp_max_07_00": "cmp_max_06_02",
+        "cmp_max_07_05": "cmp_max_03_06",
+        "cmp_max_07_08": "cmp_max_06_04",
+        "cmp_max_08_02": "cmp_max_00_03",
+        "cmp_max_08_03": "cmp_max_06_02",
+        "cmp_max_08_07": "cmp_max_04_06",
+        "cmp_max_09_00": "cmp_max_08_07",
+        "cmp_min_00_02": "cmp_min_04_01",
+        "cmp_min_00_03": "cmp_min_05_07",
+        "cmp_min_00_07": "cmp_min_03_08",
+        "cmp_min_00_09": "cmp_min_08_02",
+        "cmp_min_01_04": "cmp_min_07_08",
+        "cmp_min_02_00": "cmp_min_05_07",
+        "cmp_min_02_06": "cmp_min_07_00",
+        "cmp_min_02_08": "cmp_min_03_05",
+        "cmp_min_03_00": "cmp_min_02_06",
+        "cmp_min_03_05": "cmp_min_07_08",
+        "cmp_min_03_06": "cmp_min_04_01",
+        "cmp_min_03_08": "cmp_min_06_02",
+        "cmp_min_04_01": "cmp_min_07_08",
+        "cmp_min_04_06": "cmp_min_00_02",
+        "cmp_min_05_03": "cmp_min_06_02",
+        "cmp_min_05_07": "cmp_min_06_03",
+        "cmp_min_06_02": "cmp_min_05_07",
+        "cmp_min_06_03": "cmp_min_07_00",
+        "cmp_min_06_04": "cmp_min_00_09",
+        "cmp_min_07_00": "cmp_min_01_04",
+        "cmp_min_07_05": "cmp_min_01_04",
+        "cmp_min_07_08": "cmp_min_05_03",
+        "cmp_min_08_02": "cmp_min_04_01",
+        "cmp_min_08_03": "cmp_min_04_01",
+        "cmp_min_08_07": "cmp_min_05_03",
+        "cmp_min_09_00": "cmp_min_03_08"
+      }
+    },
+    {
+      "layer": 2,
+      "position": "operation_last",
+      "task": "operation_transfer",
+      "heads": [
+        5,
+        6,
+        12
+      ],
+      "random_sets": {
+        "1": [
+          [
+            2
+          ],
+          [
+            3
+          ],
+          [
+            15
+          ],
+          [
+            4
+          ]
+        ],
+        "3": [
+          [
+            0,
+            9,
+            11
+          ],
+          [
+            8,
+            13,
+            14
+          ],
+          [
+            2,
+            10,
+            11
+          ],
+          [
+            1,
+            9,
+            13
+          ]
+        ]
+      },
+      "donors": {
+        "cmp_max_00_02": "cmp_min_00_02",
+        "cmp_max_00_03": "cmp_min_00_03",
+        "cmp_max_00_07": "cmp_min_00_07",
+        "cmp_max_00_09": "cmp_min_00_09",
+        "cmp_max_01_04": "cmp_min_01_04",
+        "cmp_max_02_00": "cmp_min_02_00",
+        "cmp_max_02_06": "cmp_min_02_06",
+        "cmp_max_02_08": "cmp_min_02_08",
+        "cmp_max_03_00": "cmp_min_03_00",
+        "cmp_max_03_05": "cmp_min_03_05",
+        "cmp_max_03_06": "cmp_min_03_06",
+        "cmp_max_03_08": "cmp_min_03_08",
+        "cmp_max_04_01": "cmp_min_04_01",
+        "cmp_max_04_06": "cmp_min_04_06",
+        "cmp_max_05_03": "cmp_min_05_03",
+        "cmp_max_05_07": "cmp_min_05_07",
+        "cmp_max_06_02": "cmp_min_06_02",
+        "cmp_max_06_03": "cmp_min_06_03",
+        "cmp_max_06_04": "cmp_min_06_04",
+        "cmp_max_07_00": "cmp_min_07_00",
+        "cmp_max_07_05": "cmp_min_07_05",
+        "cmp_max_07_08": "cmp_min_07_08",
+        "cmp_max_08_02": "cmp_min_08_02",
+        "cmp_max_08_03": "cmp_min_08_03",
+        "cmp_max_08_07": "cmp_min_08_07",
+        "cmp_max_09_00": "cmp_min_09_00",
+        "cmp_min_00_02": "cmp_max_00_02",
+        "cmp_min_00_03": "cmp_max_00_03",
+        "cmp_min_00_07": "cmp_max_00_07",
+        "cmp_min_00_09": "cmp_max_00_09",
+        "cmp_min_01_04": "cmp_max_01_04",
+        "cmp_min_02_00": "cmp_max_02_00",
+        "cmp_min_02_06": "cmp_max_02_06",
+        "cmp_min_02_08": "cmp_max_02_08",
+        "cmp_min_03_00": "cmp_max_03_00",
+        "cmp_min_03_05": "cmp_max_03_05",
+        "cmp_min_03_06": "cmp_max_03_06",
+        "cmp_min_03_08": "cmp_max_03_08",
+        "cmp_min_04_01": "cmp_max_04_01",
+        "cmp_min_04_06": "cmp_max_04_06",
+        "cmp_min_05_03": "cmp_max_05_03",
+        "cmp_min_05_07": "cmp_max_05_07",
+        "cmp_min_06_02": "cmp_max_06_02",
+        "cmp_min_06_03": "cmp_max_06_03",
+        "cmp_min_06_04": "cmp_max_06_04",
+        "cmp_min_07_00": "cmp_max_07_00",
+        "cmp_min_07_05": "cmp_max_07_05",
+        "cmp_min_07_08": "cmp_max_07_08",
+        "cmp_min_08_02": "cmp_max_08_02",
+        "cmp_min_08_03": "cmp_max_08_03",
+        "cmp_min_08_07": "cmp_max_08_07",
+        "cmp_min_09_00": "cmp_max_09_00"
+      }
+    }
+  ]
+}

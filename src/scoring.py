@@ -23,8 +23,11 @@ def final_logits(model, tokenizer, batch: list[EncodedQuestion], padding_side="l
                      logits_to_keep=1).logits[:, 0].float()
     columns = torch.arange(mask.size(1), device=model.device)
     final = columns.expand_as(mask).masked_fill(mask == 0, -1).max(dim=1).values
-    logits = model(**inputs, position_ids=position_ids, use_cache=False).logits
-    return logits[torch.arange(len(batch), device=model.device), final].float()
+    # Right-padded rows may end in different columns. Project only the union
+    # of those columns while keeping the entire vocabulary for every row.
+    keep, inverse = torch.unique(final, sorted=True, return_inverse=True)
+    logits = model(**inputs, position_ids=position_ids, use_cache=False, logits_to_keep=keep).logits
+    return logits[torch.arange(len(batch), device=model.device), inverse].float()
 
 
 @torch.inference_mode()

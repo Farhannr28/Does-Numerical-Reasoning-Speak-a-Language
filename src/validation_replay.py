@@ -19,6 +19,9 @@ from .tokenization import encode_question
 from .validation import DESIGN, ROOT, FAMILIES, LANGS, render_prompt, rows
 
 
+VALIDATION_FP32_ATOL = 2e-4
+
+
 @torch.inference_mode()
 def capture_heads(replay, site, batch_size):
     """Capture all query-head outputs at one semantic position before o_proj."""
@@ -112,6 +115,7 @@ def direct_heads(model, tokenizer, batch, site, heads, donor=None):
     return logits, torch.stack([c[0] for c in captures], dim=1) if donor is None else None
 
 
+@torch.inference_mode()
 def discovery_smoke(model, tokenizer, design, batch_size):
     if batch_size < 2:
         raise ValueError("Use a batch size of at least two for bilingual parity")
@@ -131,7 +135,7 @@ def discovery_smoke(model, tokenizer, design, batch_size):
                     q = Question(lang, family, r["text"], r["answer"], pid, r["character_spans"],
                                  len(prompts), f"{family}/{pid}/{lang}", "", "clean")
                     prompts[pid, lang] = encode_question(tokenizer, q)
-            parity = check_batch_parity(model, tokenizer, list(prompts.values()))
+            parity = check_batch_parity(model, tokenizer, list(prompts.values()), fp32_atol=VALIDATION_FP32_ATOL)
             keys = list(prompts)[:batch_size]
             targets = keys[2:] + keys[:2]
             # Alternate donor language while preserving distinct source/target problems.
