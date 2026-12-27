@@ -7,10 +7,24 @@ import json
 import math
 from collections import defaultdict
 from itertools import product
+from operator import itemgetter
 from pathlib import Path
 from time import perf_counter
 
 import numpy as np
+
+try:
+    import orjson
+except ImportError:
+    load_record = json.loads
+    def dump_record(value):
+        return json.dumps(value, separators=(",", ":")).encode()
+
+    JSON_DECODER = "stdlib"
+else:
+    load_record = orjson.loads
+    dump_record = orjson.dumps
+    JSON_DECODER = "orjson-" + orjson.__version__
 
 from data.scripts.problems import write_file
 from .questions import load_questions
@@ -27,8 +41,33 @@ def digest(payload):
     return hashlib.sha256(payload).hexdigest()
 
 
+def file_digest(path):
+    checksum = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            checksum.update(block)
+    return checksum.hexdigest()
+
+
+def verified_outputs(directory, snapshot):
+    """A complete run is reusable only while its inputs and published outputs match."""
+    try:
+        marker = load_record((directory / "verified_outputs.json").read_bytes())
+        files = marker["files"]
+        return (marker["snapshot"] == snapshot and files
+                and marker["files_sha256"] == digest(dump_record(files))
+                and all(file_digest(directory / name) == checksum for name, checksum in files.items()))
+    except (FileNotFoundError, KeyError, TypeError, ValueError):
+        return False
+
+
+def mark_verified(directory, snapshot, files):
+    marker = dict(snapshot=snapshot, files=files, files_sha256=digest(dump_record(files)))
+    write_file(directory / "verified_outputs.json", dump_record(marker))
+
+
 def read_jsonl(payload):
-    return map(json.loads, payload.splitlines())
+    return map(load_record, payload.splitlines())
 
 
 def indexed(rows, field):
@@ -43,16 +82,17 @@ def indexed(rows, field):
 
 def csv_bytes(rows):
     stream = io.StringIO()
-    writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
-    writer.writeheader()
-    writer.writerows(rows)
+    fields = tuple(rows[0])
+    writer = csv.writer(stream)
+    writer.writerow(fields)
+    writer.writerows(map(itemgetter(*fields), rows))
     return stream.getvalue().encode()
 
 
 def check_scores(scores, digits):
     values = scores["digit_logits"]
     prediction = scores["prediction"]
-    if len(values) != 10 or not all(map(math.isfinite, values)):
+    if type(prediction) is not int or prediction < 0 or len(values) != 10 or not all(map(math.isfinite, values)):
         raise ValueError("Invalid digit logits")
     if prediction in digits and values[digits.index(prediction)] != max(values):
         raise ValueError("Prediction disagrees with digit logits")
@@ -169,6 +209,16 @@ class Discovery:
             self.details[pid] = details
             self.coverage.append(dict(**details, **correctness))
         self.expected = set(product(self.pairs, LANGS, LANGS))
+        self.target_scores = {}
+        for pid, pair in self.pairs.items():
+            desired, target = pair["desired_answer"], pair["target_answer"]
+            for lang in LANGS:
+                base = self.baseline[pair["target_problem_id"], lang]["digit_logits"]
+                denominator = None
+                if desired != target:
+                    ref = self.baseline[pair["reference_problem_id"], lang]["digit_logits"]
+                    denominator = ref[desired] - ref[target] - (base[desired] - base[target])
+                self.target_scores[pid, lang] = base, denominator
 
     def coverage_summary(self):
         summary = []
@@ -203,6 +253,10 @@ METRICS = ("raw_effect", "recovery", "target_logit_change", "desired_hit", "targ
            "other_digit", "non_digit")
 
 
+SUMMARY_COLUMNS = {metric: tuple(f"{mode}_{metric}" for mode in ("within", "cross", "gap"))
+                   for metric in METRICS}
+
+
 def validated_patches(discovery, payload, identity):
     """Check every pair-direction record before any downstream analysis."""
     rows = {}
@@ -217,10 +271,20 @@ def validated_patches(discovery, payload, identity):
                 row.get("head")) != identity or (component != "residual_post" and
                 (row["parent_run_id"] != parent or row["intervention_type"] != "replacement")):
             raise ValueError(f"Wrong intervention identity: {key}")
-        if any(row[k] != v for k, v in pair.items()) or row["eligible"] != discovery.eligibility[pid]:
+        if any(row[k] != v for k, v in pair.items()) or row["eligible"] is not discovery.eligibility[pid]:
             raise ValueError(f"Pair metadata or eligibility differs: {key}")
-        check_scores(row["patched"], discovery.digits)
-        rows[key] = row["patched"]
+        patched = row["patched"]
+        check_scores(patched, discovery.digits)
+        desired, target = pair["desired_answer"], pair["target_answer"]
+        base, denominator = discovery.target_scores[pid, t]
+        logits = patched["digit_logits"]
+        raw = None if desired == target else (logits[desired] - logits[target]) - (base[desired] - base[target])
+        for field, expected in (("raw_effect", raw), ("denominator", denominator)):
+            recorded = row[field]
+            if (recorded is None) != (expected is None) or (
+                    expected is not None and not math.isclose(recorded, expected, abs_tol=1e-9)):
+                raise ValueError(f"Inconsistent {field}: {key}")
+        rows[key] = patched
     if rows.keys() != discovery.expected:
         raise ValueError("Incomplete four-direction coverage")
     return rows
@@ -237,11 +301,7 @@ def contrasts(discovery, payload, identity):
             continue
         desired, target = pair["desired_answer"], pair["target_answer"]
         for t, s in (("en", "id"), ("id", "en")):
-            base = discovery.baseline[pair["target_problem_id"], t]["digit_logits"]
-            denominator = None
-            if desired != target:
-                ref = discovery.baseline[pair["reference_problem_id"], t]["digit_logits"]
-                denominator = ref[desired] - ref[target] - (base[desired] - base[target])
+            base, denominator = discovery.target_scores[pid, t]
             within = effect(rows[pid, t, t], base, desired, target, discovery.digits, denominator, floor)
             cross = effect(rows[pid, s, t], base, desired, target, discovery.digits, denominator, floor)
             entry = dict(parent_run_id=parent, intervention_run_id=run_id, layer=layer, position=position,
@@ -264,6 +324,7 @@ class GroupResampling:
         self.counts = np.random.default_rng(seed).multinomial(
             len(groups), np.full(len(groups), 1 / len(groups)), size=replicates)
         self.cache = {}
+        self.interval_cache = {}
 
     def weights(self, rows):
         key = tuple((r["source_group"], r["target_group"]) for r in rows)
@@ -273,6 +334,31 @@ class GroupResampling:
             deletion = (np.arange(len(self.groups))[:, None] != a) & (np.arange(len(self.groups))[:, None] != b)
             self.cache[key] = weights, deletion
         return self.cache[key]
+
+    def interval(self, rows, values):
+        """Reuse the group weights, their totals and nonempty draws for every site."""
+        result = dict(ci_low=None, ci_high=None, empty_replicates=None, delete_min=None, delete_max=None)
+        if not len(values):
+            return result
+        key = tuple((r["source_group"], r["target_group"]) for r in rows)
+        if key not in self.interval_cache:
+            prepared = []
+            for weights in self.weights(rows):
+                totals = weights.sum(axis=1)
+                keep = totals > 0
+                empty = int((~keep).sum())
+                prepared.append((weights[keep] if empty else weights,
+                                 totals[keep] if empty else totals, empty))
+            self.interval_cache[key] = prepared
+        (weights, totals, empty), (deletion, remaining, _) = self.interval_cache[key]
+        sampled = np.einsum("ij,j->i", weights, values) / totals
+        deleted = np.einsum("ij,j->i", deletion, values) / remaining
+        result["empty_replicates"] = empty
+        if len(sampled):
+            result["ci_low"], result["ci_high"] = np.quantile(sampled, [.025, .975]).tolist()
+        if len(deleted):
+            result["delete_min"], result["delete_max"] = float(deleted.min()), float(deleted.max())
+        return result
 
 
 def summarize(rows, resampling):
@@ -291,11 +377,17 @@ def summarize(rows, resampling):
         row.update(pair_type=kind, target_language=lang, stratum=stratum, cohort=cohort, n=len(group),
                    source_groups=len({r["source_group"] for r in group}),
                    target_groups=len({r["target_group"] for r in group}))
-        for metric in METRICS:
-            valid = [r for r in group if r[f"gap_{metric}"] is not None]
+        # Extract each column once. The three donor modes share each metric's validity mask.
+        for metric, columns in SUMMARY_COLUMNS.items():
+            valid = [r for r in group if r[columns[2]] is not None]
             row[f"{metric}_count"] = len(valid)
-            for mode in ("within", "cross", "gap"):
-                row[f"mean_{mode}_{metric}"] = float(np.mean([r[f"{mode}_{metric}"] for r in valid])) if valid else None
+            if valid:
+                values = np.asarray(list(map(itemgetter(*columns), valid)), dtype=float).T
+                means = values.mean(axis=1).tolist()
+            else:
+                means = (None, None, None)
+            for col, value in zip(columns, means):
+                row["mean_" + col] = value
         stable = [r for r in group if r["gap_recovery"] is not None and r["denominator"] > 1]
         row["recovery_floor_1_count"] = len(stable)
         row["recovery_excluded"] = len(group) - row["recovery_count"] if kind in ANSWER_TYPES else 0
@@ -303,20 +395,8 @@ def summarize(rows, resampling):
             row[f"mean_{mode}_recovery_floor_1"] = float(np.mean([r[f"{mode}_recovery"] for r in stable])) if stable else None
         for metric in ("raw_effect", "recovery"):
             valid = [r for r in group if r[f"gap_{metric}"] is not None]
-            row.update({f"{metric}_{k}": None for k in ("ci_low", "ci_high", "empty_replicates", "delete_min", "delete_max")})
-            if valid:
-                weights, deletion = resampling.weights(valid)
-                values = np.array([r[f"gap_{metric}"] for r in valid])
-                for w, mode in ((weights, "ci"), (deletion, "delete")):
-                    totals = w.sum(axis=1)
-                    keep = totals > 0
-                    means = np.einsum("ij,j->i", w[keep], values) / totals[keep]
-                    if mode == "ci":
-                        row[f"{metric}_empty_replicates"] = int((~keep).sum())
-                        if len(means):
-                            row[f"{metric}_ci_low"], row[f"{metric}_ci_high"] = np.quantile(means, [.025, .975]).tolist()
-                    elif len(means):
-                        row[f"{metric}_delete_min"], row[f"{metric}_delete_max"] = float(means.min()), float(means.max())
+            values = np.array([r[f"gap_{metric}"] for r in valid])
+            row.update({f"{metric}_{k}": v for k, v in resampling.interval(valid, values).items()})
         summaries.append(row)
     return summaries
 
@@ -327,7 +407,7 @@ def residual_jobs(discovery):
         yield path, (discovery.parent.name, layer, site, "residual_post", None)
 
 
-def component_jobs(discovery, component_root):
+def component_jobs(discovery, component_root, only_run=None):
     """Yield complete shards from each compatible component run, without pooling runs."""
     selection_path = component_root / "selection.json"
     if not selection_path.exists():
@@ -337,7 +417,13 @@ def component_jobs(discovery, component_root):
     if (selection["parent_run_id"] != discovery.parent.name
             or selection["baseline_sha256"] != discovery.baseline_hash):
         raise ValueError("Component selection has a different parent")
-    for config_path in sorted(component_root.glob("*/config.json")):
+    configs = (sorted(component_root.glob("*/config.json")) if only_run is None else
+               [component_root / only_run / "config.json"])
+    for candidate in selection["selected"]:
+        if (candidate["position"] not in discovery.config["sites"] or
+                candidate["layer"] not in range(discovery.config["layers"])):
+            raise ValueError("Invalid component selection site")
+    for config_path in configs:
         run_id = config_path.parent.name
         config = json.loads(config_path.read_bytes())
         if (digest(json.dumps(config, sort_keys=True).encode())[:16] != run_id
@@ -369,7 +455,7 @@ def run(parent, output=None, component_root=None, replicates=1000, seed=42, smok
         raise ValueError("Replicates must be positive")
     discovery = Discovery(parent)
     component_root = component_root or parent.parents[1] / "components" / parent.name
-    settings = dict(schema_version=1, implementation_sha256=digest(Path(__file__).read_bytes()),
+    settings = dict(schema_version=2, json_decoder=JSON_DECODER, implementation_sha256=digest(Path(__file__).read_bytes()),
                     parent_run_id=parent.name, baseline_sha256=discovery.baseline_hash,
                     denominator_floor=discovery.config["denominator_floor"], sensitivity_floor=1,
                     seed=seed, replicates=replicates, numpy_version=np.__version__)
@@ -397,7 +483,20 @@ def run(parent, output=None, component_root=None, replicates=1000, seed=42, smok
               f"{len(summaries)} summary rows, {perf_counter()-started:.2f}s")
         return
     jobs.extend(component_jobs(discovery, component_root))
+    if len({identity for _, identity in jobs}) != len(jobs):
+        raise ValueError("Duplicate intervention in the selection manifests")
     output.mkdir(parents=True, exist_ok=True)
+    # A pending head selection and a completed empty selection have different provenance.
+    metadata = sorted(component_root.glob("*/config.json")) + sorted(component_root.glob("*/head_selection.json"))
+    if selection_file.exists():
+        metadata.append(selection_file)
+    metadata_hashes = {str(p.relative_to(component_root)): file_digest(p) for p in metadata}
+    sources = {identity: file_digest(path) if path.exists() else None for path, identity in jobs}
+    snapshot = digest(dump_record([analysis_id, list(sources.items()), metadata_hashes]))
+    if verified_outputs(output, snapshot):
+        print(f"Reused verified answer recovery for {sum(v is not None for v in sources.values())} shards "
+              f"in {perf_counter()-started:.2f}s. Results: {output}")
+        return output
     write_file(output / "config.json", json.dumps(settings, indent=2).encode(), freeze=True)
     write_file(output / "coverage.csv", csv_bytes(discovery.coverage))
     write_file(output / "coverage_summary.csv", csv_bytes(discovery.coverage_summary()))
@@ -410,15 +509,15 @@ def run(parent, output=None, component_root=None, replicates=1000, seed=42, smok
     write_file(output / "baseline_accuracy.csv", csv_bytes(accuracy))
     all_summaries, inventory = [], []
     completed = reused = 0
+    output_hashes = {}
     for path, identity in jobs:
         run_id, layer, position, comp, head = identity
         status = dict(intervention_run_id=run_id, layer=layer, position=position, component=comp,
                       head=head, source_file=str(path), status="missing", source_sha256="")
         inventory.append(status)
-        if not path.exists():
+        source_hash = sources[identity]
+        if source_hash is None:
             continue
-        data = path.read_bytes()
-        source_hash = digest(data)
         if comp == "residual_post" and expected_hashes and expected_hashes.get(path.name) != source_hash:
             raise ValueError(f"Residual shard disagrees with selection: {path}")
         status.update(status="complete", source_sha256=source_hash)
@@ -426,19 +525,28 @@ def run(parent, output=None, component_root=None, replicates=1000, seed=42, smok
         folder.mkdir(exist_ok=True)
         table = folder / (path.stem + ".csv")
         cache = folder / (path.stem + ".summary.json")
-        saved = json.loads(cache.read_bytes()) if cache.exists() else {}
-        if (saved.get("source_sha256") == source_hash and table.exists()
-                and saved.get("contrast_sha256") == digest(table.read_bytes())):
+        try:
+            saved = load_record(cache.read_bytes())
+        except (FileNotFoundError, ValueError):
+            saved = {}
+        if (isinstance(saved, dict) and saved.get("source_sha256") == source_hash and table.exists()
+                and saved.get("contrast_sha256") == file_digest(table)
+                and saved.get("summary_sha256") == digest(dump_record(saved.get("summary")))):
             summaries = saved["summary"]
             reused += 1
         else:
+            data = path.read_bytes()
+            if digest(data) != source_hash:
+                raise ValueError(f"Shard changed during analysis: {path}")
             rows = contrasts(discovery, data, identity)
             summaries = summarize(rows, resampling)
             table_data = csv_bytes(rows)
             write_file(table, table_data)
-            write_file(cache, json.dumps(dict(source_sha256=source_hash,
-                       contrast_sha256=digest(table_data), summary=summaries)).encode())
+            write_file(cache, dump_record(dict(source_sha256=source_hash, summary_sha256=digest(dump_record(summaries)),
+                       contrast_sha256=digest(table_data), summary=summaries)))
             completed += 1
+        for artifact in (table, cache):
+            output_hashes[str(artifact.relative_to(output))] = file_digest(artifact)
         all_summaries.extend(summaries)
     write_file(output / "inventory.csv", csv_bytes(inventory))
     component_runs = []
@@ -453,8 +561,11 @@ def run(parent, output=None, component_root=None, replicates=1000, seed=42, smok
                                    heads_expected=len(heads)))
     write_file(output / "component_status.json", json.dumps(dict(selection_available=selection_file.exists(),
                runs=component_runs), indent=2).encode())
-    if all_summaries:
-        write_file(output / "summary.csv", csv_bytes(all_summaries))
+    write_file(output / "summary.csv", csv_bytes(all_summaries) if all_summaries else b"")
+    for name in ("config.json", "coverage.csv", "coverage_summary.csv", "baseline_accuracy.csv",
+                 "inventory.csv", "component_status.json", "summary.csv"):
+        output_hashes[name] = file_digest(output / name)
+    mark_verified(output, snapshot, output_hashes)
     print(f"{completed} analyzed, {reused} reused, {len(jobs)-completed-reused} missing shards. "
           f"{perf_counter()-started:.2f}s. Results: {output}", flush=True)
     return output

@@ -1,6 +1,7 @@
 """Plot matched Experiment 3 discovery results using the repository's Plotly style."""
 import argparse
 import csv
+import json
 from pathlib import Path
 
 import plotly.graph_objects as go
@@ -31,7 +32,38 @@ def metric_menu(fig, trace_counts):
     fig.update_yaxes(title_text=METRICS[0][1])
 
 
-def plot_results(directory):
+def nomination_labels(directory, manifest_path):
+    if manifest_path is None:
+        return {}
+    manifest = json.loads(manifest_path.read_bytes())
+    config = json.loads((directory / "config.json").read_bytes())
+    if any(manifest[k] != config[k] for k in ("parent_run_id", "baseline_sha256")):
+        raise ValueError("Nominations use a different parent baseline")
+    run_id = manifest["component_run_id"]
+    with (directory / "inventory.csv").open() as stream:
+        inputs = {Path(r["source_file"]).name: r["source_sha256"] for r in csv.DictReader(stream)
+                  if r["intervention_run_id"] == run_id and r["status"] == "complete"}
+    labels = {}
+    for site in manifest["sites"]:
+        if site["status"] != "complete":
+            continue
+        prefix = f"{site['position']}-{site['layer']:02}-query_head_out-"
+        if any(f"{prefix}{r['head']:02}.jsonl" not in inputs for r in site["rankings"]):
+            continue  # Incremental runs can still plot a partially imported site.
+        for ranking in site["rankings"]:
+            h = ranking["head"]
+            shard = f"{site['position']}-{site['layer']:02}-query_head_out-{h:02}.jsonl"
+            if inputs.get(shard) != manifest["input_sha256"][shard]:
+                raise ValueError(f"Nominated site differs from the analyzed head shards: {shard}")
+            languages = [lang.upper() for lang in ("en", "id") if ranking[f"{lang}_nominated"]]
+            if languages:
+                key = run_id, site["pair_type"], site["position"], str(site["layer"]), str(h)
+                labels[key] = " ★ " + "/".join(languages)
+    return labels
+
+
+def plot_results(directory, *, candidate_manifest=None, show_html=None):
+    nominations = nomination_labels(directory, candidate_manifest)
     with (directory / "summary.csv").open() as stream:
         summary = list(csv.DictReader(stream))
     paths = []
@@ -75,7 +107,7 @@ def plot_results(directory):
                           height=1350, margin=dict(t=160))
         metric_menu(fig, counts)
         path = directory / f"{kind}_residual.html"
-        save_figure(fig, path)
+        save_figure(fig, path, show_html=show_html)
         paths.append(path)
         component_rows = [r for r in rows if r["component"] != "residual_post"]
         for run_id in sorted({r["intervention_run_id"] for r in component_rows}):
@@ -86,9 +118,10 @@ def plot_results(directory):
                 for j, lang in enumerate(languages, 1):
                     block = sorted((r for r in component_rows if r["target_language"] == lang
                                     and r["intervention_run_id"] == run_id),
-                                   key=lambda r: (r["position"], int(r["layer"]), r["component"], r["head"]))
+                                   key=lambda r: (r["position"], int(r["layer"]), r["component"], int(r["head"] or -1)))
                     labels = [f'{r["position"]} L{r["layer"]} {r["component"]}'
-                              + (f' H{r["head"]}' if r["head"] else "") for r in block]
+                              + (f' H{r["head"]}' if r["head"] else "") + nominations.get((run_id, kind, r["position"], r["layer"], r["head"]), "")
+                              for r in block]
                     for mode, title, color in MODES:
                         fig.add_trace(go.Bar(x=labels, y=[number(r[f"mean_{mode}_{metric}"]) for r in block],
                                              name=title, marker_color=color, legendgroup=mode,
@@ -99,7 +132,7 @@ def plot_results(directory):
                               height=820, barmode="group", margin=dict(t=140))
             metric_menu(fig, counts)
             path = directory / f"{kind}_components_{run_id}.html"
-            save_figure(fig, path)
+            save_figure(fig, path, show_html=show_html)
             paths.append(path)
     return paths
 
@@ -107,5 +140,7 @@ def plot_results(directory):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
-    for path in plot_results(parser.parse_args().directory):
+    parser.add_argument("--candidate-manifest", type=Path)
+    args = parser.parse_args()
+    for path in plot_results(args.directory, candidate_manifest=args.candidate_manifest):
         print(path)

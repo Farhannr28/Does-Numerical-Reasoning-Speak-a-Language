@@ -1,12 +1,21 @@
 """Plotly styling shared by inline figures and standalone result files."""
+from functools import lru_cache
+
 from plotly import graph_objects as go
+from plotly.offline import get_plotlyjs
 
 from . import plot_colors as palette
 
 DIVERGING = [palette.synth_pink, palette.axes_background_color, palette.synth_cyan]
 
 
-def save_figure(fig, path):
+@lru_cache(maxsize=1)
+def plotly_script():
+    """Load the offline renderer once per process or notebook output."""
+    return "<script>" + get_plotlyjs() + "</script>"
+
+
+def save_figure(fig, path, *, show_html=None):
     axis = dict(gridcolor=palette.grid_color, griddash="dot", linecolor=palette.edge_color,
                 zerolinecolor=palette.edge_color)
     fig.update_layout(template="plotly_dark", paper_bgcolor=palette.background_color,
@@ -32,10 +41,13 @@ def save_figure(fig, path):
     plot.on('plotly_afterplot', glow);
     """
     html = style + '<div class="synthwave">' + fig.to_html(
-        full_html=False, include_plotlyjs=True, post_script=script) + '</div>'
+        full_html=False, include_plotlyjs=show_html is None, post_script=script) + '</div>'
+    standalone = html if show_html is None else plotly_script() + html
     path.write_text('<!doctype html><html><head><meta charset="utf-8"></head><body>' +
-                    html + '</body></html>', encoding="utf-8")
-    return html
+                    standalone + '</body></html>', encoding="utf-8")
+    if show_html is not None:
+        show_html(html)
+    return standalone
 
 
 def baseline_figure(accuracy, title):
