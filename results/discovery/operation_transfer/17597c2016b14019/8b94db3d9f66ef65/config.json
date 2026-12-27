@@ -1,0 +1,15 @@
+{
+  "parent": "17597c2016b14019",
+  "component": "c2c9dad6d67242f3",
+  "head_manifest": "50a51fadfa50d3ae221eadb43dd3629550007ca97a9af4e00ec53d094cd41865",
+  "baseline": "9a7f42521d739bbddfdc4da6e30592e2cdf1ca51615e3c21280309addad279ee",
+  "seed": 42,
+  "replicates": 1000,
+  "numpy": "2.5.5",
+  "decoder": "orjson-3.13.0",
+  "code": {
+    "operation_transfer.py": "0e34b6f10ae9fc4149bb6eee6079b5667f37a5cc9ca2c35b634681ba400007b0",
+    "answer_recovery.py": "449de083e4122e914210ae1b91d6a13876295a3c9388129717b0b14693b6bae7",
+    "head_localization.py": "64f7b9d92168d6db84ac31f10602c7332162419a5732618d8b60d54c66678061"
+  }
+}
